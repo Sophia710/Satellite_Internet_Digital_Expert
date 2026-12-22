@@ -5,69 +5,16 @@
     </div>
 
     <div data-component="message-actions" class="ds-turn pw-turn" :data-message-id="'msg-1'" :data-copy-text="COPY_TEXT">
-      <div
-        data-component="thinking-block"
-        class="ds-think"
-        :class="{ 'ds-think--running': chat.think.state === 'running' }"
-        :data-state="thinkState"
-      >
-        <template v-if="chat.think.state === 'running'">
-          <span class="ds-think__dots" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span>{{ chat.thinkLabel }}</span>
-        </template>
-        <template v-else>
-          <div class="ds-think__card">
-            <button
-              type="button"
-              class="ds-think__bar"
-              :aria-expanded="thinkExpanded ? 'true' : 'false'"
-              @click="thinkExpanded = !thinkExpanded"
-            >
-              <span>{{ chat.thinkLabel }}</span>
-              <Icon name="chevron-down" :size="16" icon-class="ds-think__chevron" />
-            </button>
-            <div v-show="thinkExpanded" class="ds-think__body">{{ chat.thinkBody }}</div>
-          </div>
-        </template>
-      </div>
-
-      <div v-if="stepsVisible" data-component="step-timeline" class="ds-steps">
-        <div class="ds-steps__head">
-          <Icon name="sparkles" :size="16" icon-class="ds-steps__head-icon" />
-          <strong class="ds-steps__title">时延分析执行进度</strong>
-          <span class="ds-steps__count">{{ chat.doneSteps }}/{{ chat.steps.length }}</span>
-        </div>
-        <ol class="ds-steps__list">
-          <li
-            v-for="(step, index) in chat.steps"
-            :key="step.key"
-            class="ds-step"
-            :class="`ds-step--${step.state}`"
-            :data-state="step.state"
-            :data-expanded="expandedSteps[index] ? 'true' : 'false'"
-          >
-            <span class="ds-step__icon" aria-hidden="true">
-              <Icon v-if="step.state === 'done'" name="check" :size="12" />
-            </span>
-            <span class="ds-step__main">
-              <span class="ds-step__action">{{ step.action }}</span>
-              <span v-if="step.tool" class="ds-step__tool">{{ step.tool }}</span>
-              <span v-if="step.dur" class="ds-step__dur">{{ step.dur }}</span>
-              <button
-                v-if="step.detail"
-                type="button"
-                class="ds-step__toggle"
-                :aria-label="expandedSteps[index] ? `收起${step.action}详情` : `展开${step.action}详情`"
-                :aria-expanded="expandedSteps[index] ? 'true' : 'false'"
-                @click="toggleStep(index)"
-              >
-                <Icon name="chevron-down" :size="14" />
-              </button>
-              <span v-if="step.detail && expandedSteps[index]" class="ds-step__detail">{{ step.detail }}</span>
-            </span>
-          </li>
-        </ol>
-      </div>
+      <ProcessCapsule
+        v-if="chat.processVisible"
+        :process="chat.process"
+        @toggle-collapse="chat.toggleCollapse()"
+        @resume="chat.resumeProcess()"
+        @retry-phase="chat.retryPhase($event)"
+        @submit-wait="chat.submitWait($event)"
+        @cancel-wait="chat.cancelWait()"
+        @pin-open="chat.pinOpen()"
+      />
 
       <div v-if="chat.reveals.md" data-component="markdown-body" class="ds-md" v-html="responseHtml"></div>
 
@@ -176,7 +123,7 @@
         </div>
       </div>
 
-      <div class="ds-msg-actions" role="group" aria-label="回答操作">
+      <div v-if="chat.reveals.md" class="ds-msg-actions" role="group" aria-label="回答操作">
         <button type="button" class="ds-icon-btn ds-icon-btn--sm" aria-label="重新生成" title="重新生成" @click="chat.regenerate()">
           <Icon name="refresh" :size="16" />
         </button>
@@ -206,7 +153,7 @@
         <span v-if="copiedHint" class="ds-msg-actions__time">{{ copiedHint }}</span>
         <span v-else class="ds-msg-actions__time">
           <Icon name="clock" :size="12" />
-          <span>耗时 36 秒</span>
+          <span>耗时 {{ formatElapsed(chat.process.elapsed) }}</span>
         </span>
       </div>
     </div>
@@ -214,12 +161,15 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import Icon from '../../shared/ui/Icon.vue';
 import { useChatStore } from './store';
 import { useArtifactStore } from '../artifact/store';
 import { mdToHtml } from '../../shared/lib/markdown';
 import { lookupArtifact } from '../../services/artifacts';
+import ProcessCapsule from './process/ProcessCapsule.vue';
+import { formatElapsed } from './process/processScript';
+import './process/process.css';
 
 const chat = useChatStore();
 const artifact = useArtifactStore();
@@ -253,18 +203,6 @@ const COPY_TEXT =
   '态势：30 条链路中 7 号链路 P95 明显抬升，越限集中在 21:40 之后，9 号链路短时丢包突增。趋势：STL 趋势项自昨夜单调抬升，漂移速率约 0.6 毫秒每分钟，PELT 检出 2 个突变点，与一次切换事件时间偏差在 90 秒内。判断强度：结构性劣化为可复算结论，与切换事件的关联为疑似，需补充路由配置变更记录。建议核查该链路路由配置，并对 9 号链路做长窗丢包复核。';
 
 const responseHtml = computed(() => mdToHtml(RESPONSE_MD));
-const thinkExpanded = ref(false);
-const thinkState = computed(() => {
-  if (chat.think.state === 'running') return 'running';
-  if (chat.think.state === 'stopped') return thinkExpanded.value ? 'expanded' : 'stopped';
-  return thinkExpanded.value ? 'expanded' : 'collapsed';
-});
-const stepsVisible = computed(() => chat.think.state !== 'running' && chat.steps.length > 0);
-
-const expandedSteps = reactive({});
-function toggleStep(index) {
-  expandedSteps[index] = !expandedSteps[index];
-}
 
 const reaction = ref('');
 const copiedHint = ref('');
@@ -287,15 +225,4 @@ function openArtifact(id) {
   const detail = lookupArtifact(id);
   if (detail) artifact.open(detail);
 }
-
-/* 新一轮重新生成时折叠详情，回到 running 展示 */
-watch(
-  () => chat.think.state,
-  (state) => {
-    if (state === 'running') {
-      thinkExpanded.value = false;
-      Object.keys(expandedSteps).forEach((k) => delete expandedSteps[k]);
-    }
-  }
-);
 </script>

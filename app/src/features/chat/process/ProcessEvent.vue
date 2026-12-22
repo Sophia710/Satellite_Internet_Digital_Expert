@@ -1,0 +1,113 @@
+<template>
+  <div class="pw-ev" :class="`is-${event.state}`">
+    <button type="button" class="pw-ev__head" @click="toggle">
+      <span class="pw-ev__ico" aria-hidden="true">
+        <!-- 思考：星芒 -->
+        <svg v-if="event.type === 'think'" width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <path d="M8 2.2l1.25 3.55L12.8 7 9.25 8.25 8 11.8 6.75 8.25 3.2 7l3.55-1.25L8 2.2z"
+            stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+        </svg>
+        <!-- 工具：终端 -->
+        <svg v-else width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <rect x="2" y="3.2" width="12" height="9.6" rx="2" stroke="currentColor" stroke-width="1.35" />
+          <path d="M5 6.6l1.7 1.4L5 9.4M8.4 9.6H11" stroke="currentColor" stroke-width="1.35"
+            stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </span>
+
+      <span v-if="event.type === 'tool' && event.name" class="pw-ev__name">{{ event.name }}</span>
+
+      <span class="pw-ev__meta">{{ metaText }}</span>
+
+      <span v-if="event.state === 'running'" class="pw-ev__state">
+        {{ event.type === 'think' ? '思考中' : '调用中' }}
+        <span class="pw-typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      </span>
+      <span v-else-if="event.state === 'error'" class="pw-ev__state is-error">调用失败</span>
+
+      <svg v-if="hasDetail" class="pw-ev__chev" width="13" height="13" viewBox="0 0 16 16" fill="none">
+        <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6"
+          stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+
+    <div v-if="hasDetail" class="pw-ev__detail">
+      <p v-if="event.detail?.kind === 'text'">{{ event.detail.content }}</p>
+      <p v-else-if="event.text">{{ event.text }}</p>
+
+      <div v-else-if="event.detail?.kind === 'code'" class="pw-codeblock">
+        <div class="pw-codeblock__head">
+          <span>{{ event.detail.lang || 'python' }}</span>
+          <button type="button" class="pw-codeblock__copy" @click.stop="copy(event.detail.content)">
+            {{ copied ? '已复制' : '复制' }}
+          </button>
+        </div>
+        <pre>{{ event.detail.content }}</pre>
+      </div>
+
+      <div v-else-if="event.detail?.kind === 'kv'" class="pw-kv">{{ event.detail.content }}</div>
+
+      <!-- 工具返回的第二段结果（如代码执行后的键值输出） -->
+      <div v-if="event.result?.kind === 'kv'" class="pw-kv">{{ event.result.content }}</div>
+
+      <div v-if="event.state === 'error' && event.error" class="pw-error-box">{{ event.error }}</div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, ref, watch } from 'vue';
+
+const props = defineProps({
+  event: { type: Object, required: true }
+});
+
+const hasDetail = computed(
+  () =>
+    !!props.event.text ||
+    !!props.event.detail ||
+    !!props.event.result ||
+    (props.event.state === 'error' && !!props.event.error)
+);
+
+const metaText = computed(() => {
+  const ev = props.event;
+  if (ev.state === 'running') return ev.runningMeta || '';
+  if (ev.state === 'error') return ev.errorMeta || ev.doneMeta || '';
+  return ev.doneMeta || ev.meta || '';
+});
+
+const open = ref(false);
+const pinnedByUser = ref(false);
+const copied = ref(false);
+let copyTimer = null;
+
+watch(
+  () => props.event.state,
+  (state) => {
+    if (pinnedByUser.value) return;
+    if (state === 'running') open.value = true;
+    else if (state === 'done' || state === 'error') open.value = state === 'error';
+  },
+  { immediate: true }
+);
+
+function toggle() {
+  open.value = !open.value;
+  // 用户手动展开后保持，不被自动折叠；手动收起后恢复自动行为
+  pinnedByUser.value = open.value;
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    copied.value = true;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copied.value = false;
+    }, 1400);
+  } catch {
+    copied.value = false;
+  }
+}
+</script>
