@@ -5,7 +5,8 @@ import { summarizeQuestionTitle } from './title';
 import {
   createRuntimePhases,
   EVENT_DURATION,
-  REVEAL_TIMELINE
+  REVEAL_TIMELINE,
+  STREAM_TIMING
 } from './process/processScript';
 
 /** 演示里唯一带有完整终态的会话 */
@@ -21,6 +22,26 @@ let revealTimers = [];
 let waitResolver = null;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 逐字打印一段全文到事件的指定响应式字段（stream / streamResult）。
+ * 播放令牌失效（停止 / 切换会话 / 重新播放）时立即停止，已输出片段保留在字段中。
+ * @returns {Promise<boolean>} 是否完整打印；false 表示被中断
+ */
+async function streamTextOnEvent(ev, field, full, token, timing) {
+  const text = String(full || '');
+  if (!text) return true;
+  const step = timing?.step ?? 1;
+  const interval = timing?.interval ?? 20;
+  let i = 0;
+  while (i < text.length) {
+    if (token !== playToken) return false;
+    i = Math.min(text.length, i + step);
+    ev[field] = text.slice(0, i);
+    await delay(interval);
+  }
+  return token === playToken;
+}
 
 function freshProcess() {
   return {
@@ -170,6 +191,9 @@ export const useChatStore = defineStore('chat', {
         phase.events.forEach((ev) => {
           ev.visible = true;
           ev.state = 'done';
+          ev.stream = ev.type === 'think' ? ev.text || '' : ev.detail?.content || '';
+          ev.streamResult = ev.result?.content || '';
+          ev.streamingPart = null;
         });
       });
       return process;
@@ -235,6 +259,9 @@ export const useChatStore = defineStore('chat', {
         phase.events.forEach((ev) => {
           ev.visible = false;
           ev.state = 'pending';
+          ev.stream = '';
+          ev.streamResult = '';
+          ev.streamingPart = null;
         });
       }
 
@@ -258,7 +285,59 @@ export const useChatStore = defineStore('chat', {
           const ev = phase.events[e];
           ev.visible = true;
           ev.state = 'running';
-          await delay(EVENT_DURATION[ev.type] || 900);
+
+          const isThink = ev.type === 'think';
+          const mainFull = isThink ? ev.text || '' : ev.detail?.content || '';
+
+          if (isThink) {
+            // 思考正文逐字流出，完成后短暂停留再折叠
+            if (mainFull) {
+              ev.streamingPart = 'main';
+              const finished = await streamTextOnEvent(
+                ev,
+                'stream',
+                mainFull,
+                token,
+                STREAM_TIMING.think
+              );
+              ev.streamingPart = null;
+              if (!finished || token !== playToken) return;
+              await delay(STREAM_TIMING.think.holdAfter);
+            } else {
+              await delay(EVENT_DURATION.think);
+              if (token !== playToken) return;
+            }
+          } else {
+            // 工具调用内容逐字打印（脚本 / 参数 / 键值），并保证最短“调用中”时长
+            if (mainFull) {
+              ev.streamingPart = 'main';
+              const [finished] = await Promise.all([
+                streamTextOnEvent(ev, 'stream', mainFull, token, STREAM_TIMING.toolMain),
+                delay(STREAM_TIMING.toolMain.minDuration)
+              ]);
+              ev.streamingPart = null;
+              if (!finished || token !== playToken) return;
+            } else {
+              await delay(STREAM_TIMING.toolFallback);
+              if (token !== playToken) return;
+            }
+
+            // 工具返回结果作为第二段流式输出
+            if (ev.result?.content) {
+              ev.streamingPart = 'result';
+              const resultFinished = await streamTextOnEvent(
+                ev,
+                'streamResult',
+                ev.result.content,
+                token,
+                STREAM_TIMING.toolResult
+              );
+              ev.streamingPart = null;
+              if (!resultFinished || token !== playToken) return;
+            }
+            await delay(STREAM_TIMING.toolResult.holdAfter);
+          }
+
           if (token !== playToken) return;
           ev.state = 'done';
 
@@ -290,11 +369,6 @@ export const useChatStore = defineStore('chat', {
             await delay(700);
             if (token !== playToken) return;
             this.startElapsed(false);
-          }
-
-          if (ev.result) {
-            await delay(480);
-            if (token !== playToken) return;
           }
         }
 
@@ -356,7 +430,11 @@ export const useChatStore = defineStore('chat', {
         const phase = phases[activeIndex];
         phase.state = 'stopped';
         phase.events.forEach((ev) => {
-          if (ev.state === 'running') ev.state = 'pending';
+          if (ev.state === 'running') {
+            ev.state = 'pending';
+            // 保留 ev.stream / streamResult 已输出片段，仅停止光标与打印状态
+            ev.streamingPart = null;
+          }
         });
         this.stoppedPhaseIndex = activeIndex;
       }

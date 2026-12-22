@@ -32,23 +32,33 @@
     </button>
 
     <div v-if="hasDetail" class="pw-ev__detail">
-      <p v-if="event.detail?.kind === 'text'">{{ event.detail.content }}</p>
-      <p v-else-if="event.text">{{ event.text }}</p>
+      <!-- 思考正文（流式输出） -->
+      <p v-if="isThink && showMain" :class="{ 'pw-caret': mainCaret }">{{ mainText }}</p>
 
-      <div v-else-if="event.detail?.kind === 'code'" class="pw-codeblock">
+      <!-- 工具调用脚本 / 代码（流式输出） -->
+      <div v-else-if="event.detail?.kind === 'code' && showMain" class="pw-codeblock">
         <div class="pw-codeblock__head">
           <span>{{ event.detail.lang || 'python' }}</span>
-          <button type="button" class="pw-codeblock__copy" @click.stop="copy(event.detail.content)">
+          <button type="button" class="pw-codeblock__copy" @click.stop="copy(mainFull)">
             {{ copied ? '已复制' : '复制' }}
           </button>
         </div>
-        <pre>{{ event.detail.content }}</pre>
+        <pre :class="{ 'pw-caret': mainCaret }">{{ mainText }}</pre>
       </div>
 
-      <div v-else-if="event.detail?.kind === 'kv'" class="pw-kv">{{ event.detail.content }}</div>
+      <!-- 工具调用参数 / 键值（流式输出） -->
+      <div
+        v-else-if="event.detail && showMain"
+        class="pw-kv"
+        :class="{ 'pw-caret': mainCaret }"
+      >{{ mainText }}</div>
 
-      <!-- 工具返回的第二段结果（如代码执行后的键值输出） -->
-      <div v-if="event.result?.kind === 'kv'" class="pw-kv">{{ event.result.content }}</div>
+      <!-- 工具返回的第二段结果：主内容打印完后再出现并流式输出 -->
+      <div
+        v-if="showResult"
+        class="pw-kv pw-kv--result"
+        :class="{ 'pw-caret': resultCaret }"
+      >{{ resultText }}</div>
 
       <div v-if="event.state === 'error' && event.error" class="pw-error-box">{{ event.error }}</div>
     </div>
@@ -80,6 +90,52 @@ const metaText = computed(() => {
   if (ev.type === 'think') return ev.summary || ev.doneMeta || ev.meta || '';
   return ev.doneMeta || ev.meta || '';
 });
+
+const isThink = computed(() => props.event.type === 'think');
+
+// 主内容原文：思考正文取 text，工具取 detail.content
+const mainFull = computed(() => {
+  const ev = props.event;
+  if (isThink.value) return ev.text || ev.detail?.content || '';
+  return ev.detail?.content || ev.text || '';
+});
+
+// 结果段原文
+const resultFull = computed(() => props.event.result?.content || '');
+
+// 主内容展示文本：播放中 / 停止保留片段时用流式切片，完成态用全文兜底
+const mainText = computed(() => {
+  const ev = props.event;
+  if (ev.streamingPart === 'main' || ev.stream) return ev.stream;
+  if (ev.state === 'done' || ev.state === 'error') return mainFull.value;
+  return '';
+});
+
+const resultText = computed(() => {
+  const ev = props.event;
+  if (ev.streamingPart === 'result' || ev.streamResult) return ev.streamResult;
+  if (ev.state === 'done') return resultFull.value;
+  return '';
+});
+
+// 输出区是否已开始：避免空代码框 / 空结果框提前占位
+const showMain = computed(
+  () => !!mainFull.value && (!!mainText.value || props.event.streamingPart === 'main')
+);
+const showResult = computed(
+  () =>
+    !!resultFull.value &&
+    (!!resultText.value ||
+      props.event.streamingPart === 'result' ||
+      props.event.state === 'done')
+);
+
+const mainCaret = computed(
+  () => props.event.state === 'running' && props.event.streamingPart === 'main'
+);
+const resultCaret = computed(
+  () => props.event.state === 'running' && props.event.streamingPart === 'result'
+);
 
 const open = ref(false);
 const pinnedByUser = ref(false);

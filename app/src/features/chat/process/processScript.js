@@ -18,6 +18,18 @@ export const REVEAL_TIMELINE = {
 };
 
 /**
+ * 过程正文流式打印节奏（与交互线框一致）。
+ * step：每帧追加字符数；interval：帧间隔；holdAfter：打印完到标记完成的停留；
+ * minDuration：工具调用段即使文本较短也至少呈现的“调用中”时长。
+ */
+export const STREAM_TIMING = {
+  think: { step: 1, interval: 34, holdAfter: 260 },
+  toolMain: { step: 1, interval: 20, minDuration: 620 },
+  toolResult: { step: 1, interval: 22, holdAfter: 320 },
+  toolFallback: 500
+};
+
+/**
  * 口径确认等待卡：快捷单选，点击即提交。
  * 字段协议同时支持卡片式单选 / 多选 / 文本 / 多行 / 数值 / 日期 / 下拉 /
  * 开关 / 产物多选 / 危险确认 / 凭证等形态，见 WaitCard.vue。
@@ -247,7 +259,13 @@ export function createRuntimePhases() {
       ...ev,
       state: 'pending', // pending | running | done | error
       visible: false,
-      manualOpen: false
+      manualOpen: false,
+      // 流式输出中的可见文本；原始全文保留在 ev.text / ev.detail / ev.result，
+      // 播放时逐字切片写入这两个字段，停止时保留已输出片段，重跑时清空。
+      stream: '',
+      streamResult: '',
+      // 当前正在打印的文本段：main（思考正文 / 调用内容）| result（工具返回）| null
+      streamingPart: null
     }))
   }));
 }
