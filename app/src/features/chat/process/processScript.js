@@ -102,6 +102,7 @@ export function buildPhases() {
       events: [
         {
           type: 'think',
+          summary: '未指定时延口径，单向与往返不能混算，需要先确认',
           text: '用户未明确时间窗和时延口径。时间窗可先按数据集默认的近 72 小时处理；但单向时延与往返时延口径不同，混算会影响越限阈值，需要用户确认后再查询。'
         },
         {
@@ -128,6 +129,7 @@ export function buildPhases() {
       events: [
         {
           type: 'think',
+          summary: '同时看分位水平、越限时段与丢包，异常信号可能触发追加分析',
           text: '按链路、5 分钟窗口聚合 P50/P95/P99 并对比基线。若结果中出现丢包突增等新信号，需要先判断是否为持续劣化，再决定是否进入趋势归因，避免把瞬时抖动误判为结构性问题。'
         },
         {
@@ -160,6 +162,7 @@ export function buildPhases() {
       events: [
         {
           type: 'think',
+          summary: '9 号链路出现 1.8% 丢包峰值，需要拉长窗口确认是否持续',
           text: '分位结果显示 9 号链路时延越限时长有限，但伴随短时丢包突增。需要用更长窗口复核丢包率与持续时间，判断是瞬时网络抖动还是持续性劣化，再决定是否写入异常清单。'
         },
         {
@@ -186,6 +189,7 @@ export function buildPhases() {
       events: [
         {
           type: 'think',
+          summary: '趋势单调抬升且无新增周期，倾向结构性劣化；事件关联仍需佐证',
           text: 'STL 分解后趋势项自昨夜起单调抬升，残差中没有新的周期异常；PELT 检出 2 个突变点，时间上接近一次切换事件。但“时间接近”只能支持疑似关联，定性还需要路由配置变更记录。'
         },
         {
@@ -212,6 +216,7 @@ export function buildPhases() {
       events: [
         {
           type: 'think',
+          summary: '报告、清单与图表使用同一套指标口径，包含丢包复核结论',
           text: '按任务输出契约生成 Markdown 分析稿、Excel 异常清单、HTML 趋势图与时序看板、PNG 分布图；9 号链路丢包复核结论同步写入报告与清单，所有产物引用同一份计算结果。'
         },
         {
@@ -235,7 +240,8 @@ export function createRuntimePhases() {
   return buildPhases().map((phase) => ({
     ...phase,
     state: 'pending', // pending | running | waiting | done | stopped | error
-    visible: !!phase.initialVisible,
+    // 走一步看一步：尚未播放到的阶段不占位，由播放循环到达时再显示
+    visible: false,
     manualOpen: false,
     events: phase.events.map((ev) => ({
       ...ev,

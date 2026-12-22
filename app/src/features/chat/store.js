@@ -228,7 +228,8 @@ export const useChatStore = defineStore('chat', {
       // 重置起始阶段及其后阶段；起始阶段保留已确认的等待结果，避免重复询问
       for (let j = startIndex; j < phases.length; j += 1) {
         const phase = phases[j];
-        phase.visible = j === startIndex ? true : !!phase.initialVisible;
+        // 仅起始阶段占位，其余阶段到达时再显示，避免一次性铺开后续阶段
+        phase.visible = j === startIndex;
         phase.state = 'pending';
         if (j > startIndex) phase.waitResultText = '';
         phase.events.forEach((ev) => {

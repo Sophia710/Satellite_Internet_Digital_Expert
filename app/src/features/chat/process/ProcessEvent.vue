@@ -1,5 +1,5 @@
 <template>
-  <div class="pw-ev" :class="`is-${event.state}`">
+  <div class="pw-ev" :class="[`is-${event.state}`, { 'is-open': open }]">
     <button type="button" class="pw-ev__head" @click="toggle">
       <span class="pw-ev__ico" aria-hidden="true">
         <!-- 思考：星芒 -->
@@ -62,6 +62,8 @@ const props = defineProps({
   event: { type: Object, required: true }
 });
 
+const emit = defineEmits(['manual-toggle']);
+
 const hasDetail = computed(
   () =>
     !!props.event.text ||
@@ -73,7 +75,9 @@ const hasDetail = computed(
 const metaText = computed(() => {
   const ev = props.event;
   if (ev.state === 'running') return ev.runningMeta || '';
-  if (ev.state === 'error') return ev.errorMeta || ev.doneMeta || '';
+  if (ev.state === 'error') return ev.errorMeta || ev.doneMeta || ev.summary || '';
+  // 思考条目没有工具名，折叠态用一句话摘要作为可点击标题
+  if (ev.type === 'think') return ev.summary || ev.doneMeta || ev.meta || '';
   return ev.doneMeta || ev.meta || '';
 });
 
@@ -96,6 +100,8 @@ function toggle() {
   open.value = !open.value;
   // 用户手动展开后保持，不被自动折叠；手动收起后恢复自动行为
   pinnedByUser.value = open.value;
+  // 通知所属阶段：用户主动展开了内容，阶段完成时不要连带自动收起
+  if (open.value) emit('manual-toggle', true);
 }
 
 async function copy(text) {

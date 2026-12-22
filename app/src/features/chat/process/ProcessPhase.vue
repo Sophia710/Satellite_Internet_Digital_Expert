@@ -43,7 +43,7 @@
 
     <div class="pw-phase__body">
       <template v-for="(ev, idx) in phase.events" :key="ev.type + idx">
-        <ProcessEvent v-if="ev.visible" :event="ev" />
+        <ProcessEvent v-if="ev.visible" :event="ev" @manual-toggle="pinByUser" />
 
         <WaitCard
           v-if="phase.waitAfter === idx && (waitCard || resolvedText)"
@@ -97,5 +97,10 @@ watch(
 function toggle() {
   open.value = !open.value;
   pinnedByUser.value = open.value;
+}
+
+// 用户在阶段内手动展开任一事件详情后，固定该阶段展开状态
+function pinByUser() {
+  pinnedByUser.value = true;
 }
 </script>
