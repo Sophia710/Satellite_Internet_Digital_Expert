@@ -1,7 +1,15 @@
 <template>
   <WorkbenchLayout>
     <template #left>
-      <HistorySidebar @new="startNewChat" @open="openConversation" @deleted="onDeleted" />
+      <HistorySidebar
+        :skills-open="skillsOpen"
+        :mcp-open="mcpOpen"
+        @new="startNewChat"
+        @open="openConversation"
+        @deleted="onDeleted"
+        @skills="toggleSkills"
+        @mcp="toggleMcp"
+      />
     </template>
 
     <template #center>
@@ -11,16 +19,23 @@
     <template #right>
       <ArtifactPanel @navigate="onArtifactNavigate" />
     </template>
+
+    <template #overlay>
+      <SkillCenter v-if="skillsOpen" @close="skillsOpen = false" />
+      <McpCenter v-if="mcpOpen" @close="mcpOpen = false" />
+    </template>
   </WorkbenchLayout>
 </template>
 
 <script setup>
-import { onMounted, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import WorkbenchLayout from '../layouts/WorkbenchLayout.vue';
 import HistorySidebar from '../features/session/HistorySidebar.vue';
 import ConversationPane from '../features/chat/ConversationPane.vue';
 import ArtifactPanel from '../features/artifact/ArtifactPanel.vue';
+import SkillCenter from '../features/skills/SkillCenter.vue';
+import McpCenter from '../features/mcp/McpCenter.vue';
 import { useChatStore } from '../features/chat/store';
 import { useSessionStore } from '../features/session/store';
 import { useArtifactStore } from '../features/artifact/store';
@@ -31,12 +46,30 @@ const router = useRouter();
 const chat = useChatStore();
 const session = useSessionStore();
 const artifact = useArtifactStore();
+const skillsOpen = ref(false);
+const mcpOpen = ref(false);
+
+function toggleSkills() {
+  const next = !skillsOpen.value;
+  skillsOpen.value = next;
+  if (next) mcpOpen.value = false;
+}
+
+function toggleMcp() {
+  const next = !mcpOpen.value;
+  mcpOpen.value = next;
+  if (next) skillsOpen.value = false;
+}
 
 function openConversation(id) {
+  skillsOpen.value = false;
+  mcpOpen.value = false;
   router.push(`/w/${id}`);
 }
 
 function startNewChat() {
+  skillsOpen.value = false;
+  mcpOpen.value = false;
   session.clearSelection();
   chat.showWelcome();
   router.push('/');
@@ -61,6 +94,9 @@ function onDeleted(id) {
 function applyRoute() {
   const convId = route.params.conversationId;
   const artId = route.params.artifactId;
+
+  skillsOpen.value = false;
+  mcpOpen.value = false;
 
   if (convId) {
     session.select(convId);

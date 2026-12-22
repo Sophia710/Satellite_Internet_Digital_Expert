@@ -14,13 +14,10 @@
 
       <div class="ds-shell__header-slot" data-region="center-header">
         <div class="pw-head">
-          <div v-if="chat.generating && chat.title" data-component="conversation-header" class="ds-convhead pw-head__main">
+          <div v-if="chat.showHeaderTitle && chat.title" data-component="conversation-header" class="ds-convhead pw-head__main">
             <span class="ds-convhead__title">{{ chat.title }}</span>
           </div>
           <span class="pw-head__spacer" aria-hidden="true"></span>
-          <button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" @click="shell.toggleTheme()">
-            <span class="ds-btn__label">{{ shell.theme === 'dark' ? '浅色' : '深色' }}</span>
-          </button>
         </div>
       </div>
 

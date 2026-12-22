@@ -61,6 +61,12 @@ export const useSessionStore = defineStore('session', {
 
     select(id) {
       this.selectedId = id;
+      this.markStatusSeen(id);
+    },
+
+    markStatusSeen(id) {
+      const found = this.findConversation(id);
+      if (found) found.conv.statusUnread = false;
     },
 
     clearSelection() {
@@ -95,6 +101,13 @@ export const useSessionStore = defineStore('session', {
       if (found) found.conv.title = title;
     },
 
+    setConversationStatus(id, status, unread = false) {
+      const found = this.findConversation(id);
+      if (!found) return;
+      found.conv.status = status || undefined;
+      found.conv.statusUnread = status ? !!unread : false;
+    },
+
     renameProject(id, title) {
       const p = this.projects.find((x) => x.id === id);
       if (p) p.title = title;
@@ -118,6 +131,27 @@ export const useSessionStore = defineStore('session', {
       const ci = p.conversations.findIndex((c) => c.id === id);
       const [conv] = p.conversations.splice(ci, 1);
       this.recent.unshift({ ...conv, pinned: false });
+    },
+
+    /** 把会话移动到指定项目（跨项目直接搬，已在该项目内则原样返回） */
+    moveToProject(id, projectId) {
+      const target = this.projects.find((p) => p.id === projectId);
+      const found = this.findConversation(id);
+      if (!target || !found) return false;
+      if (found.project && found.project.id === projectId) {
+        target.expanded = true;
+        return true;
+      }
+      if (found.project) {
+        const ci = found.project.conversations.findIndex((c) => c.id === id);
+        if (ci >= 0) found.project.conversations.splice(ci, 1);
+      } else {
+        const ri = this.recent.findIndex((c) => c.id === id);
+        if (ri >= 0) this.recent.splice(ri, 1);
+      }
+      target.conversations.unshift({ ...found.conv, pinned: false });
+      target.expanded = true;
+      return true;
     },
 
     removeConversation(id) {
